@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* ───── Design tokens (استخراج‌شده از تصاویر مرجع) ───── */
+@theme {
+  --font-sans: "Vazirmatn", "Vazirmatn Variable", Tahoma, system-ui, sans-serif;
+
+  /* کرم / عاجی / ماسه */
+  --color-cream-50: #fffaf4;
+  --color-cream-100: #fbf1e8;   /* پس‌زمینه‌ی صفحه */
+  --color-cream-200: #f5e6d8;
+  --color-sand-300: #ecd8c4;
+  --color-sand-400: #dcc1a6;
+
+  /* قهوه‌ای */
+  --color-brown-500: #8a5a3c;   /* قهوه‌ای متوسط: نمودار، آیکون */
+  --color-brown-600: #74482f;
+  --color-brown-700: #5b3a29;   /* دکمه‌ی اصلی، بنر */
+  --color-brown-800: #43291c;
+  --color-brown-900: #2f1c12;   /* متن اصلی */
+
+  /* معنایی */
+  --color-rent-600: #2f6b4f;    /* برچسب «اجاره» */
+  --color-success-600: #2f7d4f;
+  --color-danger-600: #c0392b;
+  --color-gold-500: #f2a900;    /* ستاره */
+
+  /* شعاع و سایه */
+  --radius-card: 1.25rem;
+  --radius-control: 0.9rem;
+  --shadow-card: 0 2px 4px rgb(91 58 41 / 0.04), 0 8px 24px rgb(91 58 41 / 0.08);
+  --shadow-soft: 0 1px 2px rgb(91 58 41 / 0.06);
+}
+
+html { background: var(--color-cream-100); }
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-brown-900);
+  background: var(--color-cream-100);
+  font-feature-settings: "ss01"; /* ارقام فارسی در Vazirmatn */
+  -webkit-font-smoothing: antialiased;
+}
+
+/* متن لاتین/عدد داخل متن فارسی، بدون به‌هم‌ریختگی bidi */
+bdi, .ltr-isolate { unicode-bidi: isolate; }
+.ltr { direction: ltr; unicode-bidi: isolate; text-align: left; }
+
+:focus-visible {
+  outline: 2px solid var(--color-brown-500);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* اسکلت بارگذاری */
+@keyframes kh-shimmer { 100% { transform: translateX(-100%); } }
+.skeleton { position: relative; overflow: hidden; background: var(--color-cream-200); border-radius: var(--radius-control); }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: kh-shimmer 1.4s infinite;
+}
