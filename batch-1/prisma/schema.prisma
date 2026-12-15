@@ -1,0 +1,424 @@
+// خانه‌نما — اسکیمای فاز ۳ (احراز هویت)، ۴ (آگهی، تصویر، علاقه‌مندی)، ۵ (بازدید، اعلان) ۶ (بررسی قیمت) و ۷ (گزارش تخلف، مشاور).
+// Neon: DATABASE_URL = اتصال Pooled (pgbouncer)، DIRECT_URL = اتصال مستقیم (برای migrate)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  USER
+  OWNER
+  AGENT
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id        String     @id @default(cuid())
+  phone     String     @unique // E.164: +989123456789
+  name      String?
+  status    UserStatus @default(ACTIVE)
+  roles     UserRole[]
+  sessions  Session[]
+  properties Property[]
+  favorites Favorite[]
+  appointmentsAsRequester Appointment[] @relation("AppointmentRequester")
+  appointmentsAsOwner     Appointment[] @relation("AppointmentOwner")
+  notifications Notification[]
+  priceEvaluations PriceEvaluation[]
+  savedSearches    SavedSearch[]
+  agentReviews     AgentReview[]
+  questions        Question[]
+  convsAsBuyer     Conversation[] @relation("ConvBuyer")
+  convsAsOwner     Conversation[] @relation("ConvOwner")
+  agentProfile AgentProfile?
+  reports Report[] @relation("ReportReporter")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model UserRole {
+  userId String
+  role   Role
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique // SHA-256 توکن؛ خود توکن ذخیره نمی‌شود
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OtpRecord {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String // HMAC-SHA256؛ خود کد ذخیره نمی‌شود
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+enum TransactionType {
+  SALE
+  RENT
+  FULL_DEPOSIT
+}
+
+enum PropertyKind {
+  apartment
+  villa
+  land
+  commercial
+}
+
+enum PropertyStatus {
+  DRAFT
+  SUBMITTED
+  NEEDS_INFO
+  REJECTED
+  PUBLISHED
+  EXPIRED
+}
+
+model Property {
+  id             String          @id @default(cuid())
+  ownerId        String
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title          String
+  description    String
+  kind           PropertyKind
+  transaction    TransactionType
+  city           String          @default("تهران")
+  neighborhood   String
+  district       Int
+  address        String? // خصوصی؛ هرگز در نمای عمومی
+  videoUrl       String? // پیوند ویدیو (فهرست مجاز)
+  lat            Float // مختصات دقیق؛ خصوصی
+  lng            Float
+  approxLat      Float // مختصات تقریبی عمومی
+  approxLng      Float
+  area           Int
+  bedrooms       Int
+  floor          Int?
+  totalFloors    Int?
+  age            Int
+  price          BigInt?
+  deposit        BigInt?
+  monthlyRent    BigInt?
+  amenities      String[]
+  status         PropertyStatus  @default(DRAFT)
+  moderationNote String?
+  images         PropertyImage[]
+  favorites      Favorite[]
+  dailyStats     PropertyDailyStat[]
+  priceChanges   PriceChange[]
+  verification   PropertyVerification?
+  appointments   Appointment[]
+  reports        Report[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  publishedAt    DateTime?
+
+  @@index([status, transaction, neighborhood])
+  @@index([ownerId])
+  @@index([publishedAt])
+}
+
+model PropertyImage {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  storageKey String   @unique
+  url        String
+  sortOrder  Int      @default(0)
+  mime       String
+  size       Int
+
+  @@index([propertyId, sortOrder])
+}
+
+model Favorite {
+  userId     String
+  propertyId String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([userId, propertyId])
+  @@index([propertyId])
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+  CANCELLED
+}
+
+// درخواست بازدید. نام/موبایل درخواست‌دهنده و عنوان آگهی «عکس لحظه‌ی ثبت» است؛ موبایل فقط پس از تأیید به مالک نمایش داده می‌شود.
+model Appointment {
+  id             String            @id @default(cuid())
+  propertyId     String
+  property       Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  requesterId    String
+  requester      User              @relation("AppointmentRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  ownerId        String
+  owner          User              @relation("AppointmentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  propertyTitle  String
+  requesterName  String?
+  requesterPhone String
+  startsAt       DateTime
+  note           String?
+  status         AppointmentStatus @default(PENDING)
+  responseNote   String?
+  reminderSentAt DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([requesterId, startsAt])
+  @@index([ownerId, startsAt])
+  @@index([propertyId, startsAt])
+  @@index([status, startsAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+// بررسی‌های قیمت ذخیره‌شده‌ی کاربر. ورودی و نتیجه به‌صورت JSON (نتیجه همیشه از سرور محاسبه می‌شود، نه از کلاینت).
+model PriceEvaluation {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Json
+  result    Json
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+// گزارش تخلف آگهی. عنوان آگهی «عکس لحظه‌ی ثبت» است تا پس از حذف/تغییر آگهی هم قابل فهم بماند.
+model Report {
+  id             String       @id @default(cuid())
+  propertyId     String
+  property       Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyTitle  String
+  reporterId     String
+  reporter       User         @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reason         String
+  text           String?
+  status         ReportStatus @default(OPEN)
+  handledById    String?
+  resolutionNote String?
+  createdAt      DateTime     @default(now())
+  handledAt      DateTime?
+
+  @@index([status, createdAt])
+  @@index([reporterId, createdAt])
+  @@index([propertyId, status])
+}
+
+enum AgentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// پروفایل مشاور. licenseNo خصوصی است (فقط مالک و ناظر)؛ نقش AGENT فقط پس از تأیید ناظر داده می‌شود.
+model AgentProfile {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName     String
+  agency          String?
+  bio             String
+  experienceYears Int
+  neighborhoods   String[]
+  services        String[]
+  licenseNo       String
+  status          AgentStatus @default(PENDING)
+  reviewNote      String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  verifiedAt      DateTime?
+
+  @@index([status, updatedAt])
+}
+
+// دفتر حسابرسی «فقط افزودنی». actorId عمداً کلید خارجی نیست تا با حذف کاربر سابقه نماند.
+// در production: REVOKE UPDATE, DELETE ON "AuditLog" FROM <app role>  (docs/SECURITY.md)
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actorRoles String
+  action     String
+  targetType String
+  targetId   String
+  meta       Json
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetId])
+}
+
+/// شمارنده‌ی روزانه‌ی بازدید آگهی (فقط عدد؛ بدون هویت). day = YYYY-MM-DD به وقت تهران.
+model PropertyDailyStat {
+  propertyId String
+  day        String
+  views      Int      @default(0)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, day])
+  @@index([day])
+}
+
+/// جست‌وجوی ذخیره‌شده (فیلترهای نرمال‌شده؛ نه URL خام) برای اعلان آگهی جدید.
+model SavedSearch {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  basePath      String
+  filters       Json
+  createdAt     DateTime @default(now())
+  lastCheckedAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// گفتگوی خریدار با مالک درباره‌ی یک آگهی (یکی برای هر جفت آگهی/خریدار). شماره‌ی تلفن هرگز در آن نیست.
+model Conversation {
+  id                 String    @id @default(cuid())
+  propertyId         String
+  propertyTitle      String
+  buyerId            String
+  buyer              User      @relation("ConvBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  ownerId            String
+  owner              User      @relation("ConvOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  buyerName          String
+  ownerName          String
+  createdAt          DateTime  @default(now())
+  lastMessageAt      DateTime  @default(now())
+  lastMessagePreview String    @default("")
+  buyerUnread        Int       @default(0)
+  ownerUnread        Int       @default(0)
+  messages           Message[]
+
+  @@unique([propertyId, buyerId])
+  @@index([buyerId, lastMessageAt])
+  @@index([ownerId, lastMessageAt])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  body           String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+/// تاریخچه‌ی تغییر مبلغ اصلیِ آگهی‌های منتشرشده (عمومی؛ فقط عدد و زمان).
+model PriceChange {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  at         DateTime @default(now())
+  fromValue  BigInt
+  toValue    BigInt
+
+  @@index([propertyId, at])
+}
+
+/// نشان «بررسی‌شده توسط ناظر»؛ با هر ویرایش محتوا توسط مالک برداشته می‌شود.
+model PropertyVerification {
+  propertyId   String   @id
+  property     Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  verifiedById String
+  verifiedAt   DateTime @default(now())
+}
+
+/// نظر درباره‌ی مشاور؛ فقط پس از بازدید تأییدشده‌ی گذشته، یک نظر برای هر جفت مشاور/کاربر.
+model AgentReview {
+  id           String   @id @default(cuid())
+  agentId      String
+  reviewerId   String
+  reviewer     User     @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewerName String
+  rating       Int
+  text         String   @default("")
+  hidden       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@unique([agentId, reviewerId])
+  @@index([agentId, hidden, createdAt])
+}
+
+enum QuestionStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+/// پرسش عمومی درباره‌ی آگهی؛ پس از تأیید ناظر دیده می‌شود، مالک پاسخ می‌دهد. شماره‌ی تماس در متن ممنوع است.
+model Question {
+  id             String         @id @default(cuid())
+  propertyId     String
+  propertyTitle  String
+  ownerId        String
+  askerId        String
+  asker          User           @relation(fields: [askerId], references: [id], onDelete: Cascade)
+  askerName      String
+  text           String
+  status         QuestionStatus @default(PENDING)
+  moderationNote String?
+  answer         String?
+  answeredAt     DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([propertyId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([askerId, createdAt])
+}
